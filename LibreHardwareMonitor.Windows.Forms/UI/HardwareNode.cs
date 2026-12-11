@@ -15,6 +15,7 @@ namespace LibreHardwareMonitor.Windows.Forms.UI;
 public class HardwareNode : Node, IExpandPersistNode
 {
     private readonly PersistentSettings _settings;
+    private readonly SensorStatsService _statsService;
     private readonly UnitManager _unitManager;
     private readonly List<TypeNode> _typeNodes = new List<TypeNode>();
     private readonly string _expandedIdentifier;
@@ -22,10 +23,11 @@ public class HardwareNode : Node, IExpandPersistNode
 
     public event EventHandler PlotSelectionChanged;
 
-    public HardwareNode(IHardware hardware, PersistentSettings settings, UnitManager unitManager)
+    public HardwareNode(IHardware hardware, PersistentSettings settings, UnitManager unitManager, SensorStatsService statsService)
     {
         _settings = settings;
         _unitManager = unitManager;
+        _statsService = statsService;
         _expandedIdentifier = new Identifier(hardware.Identifier, "expanded").ToString();
         Hardware = hardware;
         Image = HardwareTypeImage.Instance.GetImage(hardware.HardwareType);
@@ -131,7 +133,7 @@ public class HardwareNode : Node, IExpandPersistNode
         while (i < node.Nodes.Count && ((SensorNode)node.Nodes[i]).Sensor.Index < sensor.Index)
             i++;
 
-        SensorNode sensorNode = new SensorNode(sensor, _settings, _unitManager);
+        SensorNode sensorNode = new SensorNode(sensor, _settings, _unitManager, _statsService);
         sensorNode.PlotSelectionChanged += SensorPlotSelectionChanged;
         node.Nodes.Insert(i, sensorNode);
     }

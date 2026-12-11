@@ -18,6 +18,7 @@ public class Logger
     private const string FileNameFormat = "LibreHardwareMonitorLog-{0:yyyy-MM-dd}{1}.csv";
 
     private readonly IComputer _computer;
+    private readonly string _logFolder;
 
     private DateTime _day = DateTime.MinValue;
     private string _fileName;
@@ -27,9 +28,10 @@ public class Logger
 
     public LoggerFileRotation FileRotationMethod = LoggerFileRotation.PerSession;
 
-    public Logger(IComputer computer)
+    public Logger(IComputer computer, string logFolder = null)
     {
         _computer = computer;
+        _logFolder = logFolder;
         _computer.HardwareAdded += HardwareAdded;
         _computer.HardwareRemoved += HardwareRemoved;
     }
@@ -82,10 +84,10 @@ public class Logger
         }
     }
 
-    private static string GetFileName(DateTime date, uint sessionNumber = 0)
+    private string GetFileName(DateTime date, uint sessionNumber = 0)
     {
-        return AppDomain.CurrentDomain.BaseDirectory + Path.DirectorySeparatorChar
-            + string.Format(FileNameFormat, date, sessionNumber == 0 ? "" : "-" + sessionNumber);
+        string folder = string.IsNullOrEmpty(_logFolder) ? AppDomain.CurrentDomain.BaseDirectory : _logFolder;
+        return Path.Combine(folder, string.Format(FileNameFormat, date, sessionNumber == 0 ? "" : "-" + sessionNumber));
     }
 
     private bool OpenExistingLogFile()
@@ -185,7 +187,6 @@ public class Logger
         switch (FileRotationMethod)
         {
             case LoggerFileRotation.PerSession:
-                // Create file if it does not exist or the logging interval has passed (+ some margin)
                 if (!File.Exists(_fileName) || now - _lastLoggedTime > (LoggingInterval + TimeSpan.FromMilliseconds(100)))
                 {
                     uint sessionNumber = 1;
@@ -197,7 +198,6 @@ public class Logger
                 }
                 break;
             case LoggerFileRotation.Daily:
-                // Create a new file if the day has changed or the file does not exist
                 if (_day != now.Date || !File.Exists(_fileName))
                 {
                     _day = now.Date;

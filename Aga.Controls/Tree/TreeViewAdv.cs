@@ -1153,7 +1153,7 @@ namespace Aga.Controls.Tree
 		{
 			if (node.IsExpanded && node.Tag != null)
 			{
-				list.Add(node.Tag, null);
+				list[node.Tag] = null;
 				foreach (var child in node.Children)
 					SaveExpandedNodes(child, list);
 			}

@@ -6,6 +6,7 @@
 
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Text;
 using LibreHardwareMonitor.Hardware;
@@ -16,15 +17,17 @@ namespace LibreHardwareMonitor.Windows.Forms.UI;
 public class SensorNode : Node
 {
     private readonly PersistentSettings _settings;
+    private readonly SensorStatsService _statsService;
     private readonly UnitManager _unitManager;
+    private readonly string _plotKey;
     private Color? _penColor;
-    private bool _plot;
 
-    public SensorNode(ISensor sensor, PersistentSettings settings, UnitManager unitManager)
+    public SensorNode(ISensor sensor, PersistentSettings settings, UnitManager unitManager, SensorStatsService statsService)
     {
         Sensor = sensor;
         _settings = settings;
         _unitManager = unitManager;
+        _statsService = statsService;
 
         switch (sensor.SensorType)
         {
@@ -92,7 +95,11 @@ public class SensorNode : Node
 
         bool hidden = settings.GetValue(new Identifier(sensor.Identifier, "hidden").ToString(), sensor.IsDefaultHidden);
         base.IsVisible = !hidden;
-        Plot = settings.GetValue(new Identifier(sensor.Identifier, "plot").ToString(), false);
+        _plotKey = new Identifier(sensor.Identifier, "plot").ToString();
+
+        if (IsFavorite)
+            Image = StarImage;
+
         string id = new Identifier(sensor.Identifier, "penColor").ToString();
 
         if (settings.Contains(id))
@@ -123,6 +130,11 @@ public class SensorNode : Node
         get { return ValueToString(Sensor.Min); }
     }
 
+    public string Avg
+    {
+        get { return ValueToString(_statsService.GetAverage(Sensor.Identifier)); }
+    }
+
     public Color? PenColor
     {
         get { return _penColor; }
@@ -142,21 +154,80 @@ public class SensorNode : Node
 
     public bool Plot
     {
-        get { return _plot; }
+        get { return _settings.GetValue(_plotKey, false); }
         set
         {
-            _plot = value;
-            _settings.SetValue(new Identifier(Sensor.Identifier, "plot").ToString(), value);
+            _settings.SetValue(_plotKey, value);
             PlotSelectionChanged?.Invoke(this, null);
         }
     }
 
     public ISensor Sensor { get; }
 
+    public bool IsMirror { get; set; }
+
+    public bool IsFavorite
+    {
+        get { return _settings.GetValue(new Identifier(Sensor.Identifier, "favorite").ToString(), false); }
+    }
+
+    public void RefreshFavoriteIcon()
+    {
+        Image = IsFavorite ? StarImage : null;
+    }
+
+    private static Image _starImage;
+
+    public static Image StarImage
+    {
+        get
+        {
+            if (_starImage == null)
+            {
+                var bitmap = new Bitmap(16, 16);
+                using (Graphics g = Graphics.FromImage(bitmap))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.Clear(Color.Transparent);
+
+                    const int starPoints = 5;
+                    var polygon = new PointF[starPoints * 2];
+                    const double outerRadius = 7.0;
+                    const double innerRadius = 2.8;
+                    const double centerX = 8.0;
+                    const double centerY = 8.0;
+                    double angle = -Math.PI / 2;
+                    double step = Math.PI / starPoints;
+
+                    for (int i = 0; i < starPoints * 2; i++)
+                    {
+                        double radius = (i % 2 == 0) ? outerRadius : innerRadius;
+                        polygon[i] = new PointF((float)(centerX + radius * Math.Cos(angle)),
+                                                (float)(centerY + radius * Math.Sin(angle)));
+                        angle += step;
+                    }
+
+                    using (var brush = new SolidBrush(Color.Goldenrod))
+                        g.FillPolygon(brush, polygon);
+                    using (var pen = new Pen(Color.SaddleBrown, 1f))
+                        g.DrawPolygon(pen, polygon);
+                }
+
+                _starImage = bitmap;
+            }
+
+            return _starImage;
+        }
+    }
+
     public override string Text
     {
-        get { return Sensor.Name; }
-        set { Sensor.Name = value; }
+        get { return IsMirror ? Sensor.Name + " [" + TypeNode.GetDisplayName(Sensor.SensorType) + "]" : Sensor.Name; }
+        set
+        {
+            if (!IsMirror)
+                Sensor.Name = value;
+        }
     }
 
     public override string ToolTip

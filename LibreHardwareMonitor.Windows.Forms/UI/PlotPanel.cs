@@ -29,6 +29,8 @@ public class PlotPanel : UserControl
     private readonly TimeSpanAxis _timeAxis = new TimeSpanAxis();
     private readonly SortedDictionary<SensorType, LinearAxis> _axes = new SortedDictionary<SensorType, LinearAxis>();
     private readonly Dictionary<SensorType, LineAnnotation> _annotations = new Dictionary<SensorType, LineAnnotation>();
+    private readonly Dictionary<ISensor, LineAnnotation> _averageAnnotations = new Dictionary<ISensor, LineAnnotation>();
+    private readonly Dictionary<ISensor, LineSeries> _seriesSensors = new Dictionary<ISensor, LineSeries>();
     private UserOption _stackedAxes;
     private UserOption _showAxesLabels;
     private UserOption _timeAxisEnableZoom;
@@ -285,6 +287,7 @@ public class PlotPanel : UserControl
         }
 
         var model = new ScaledPlotModel(_dpiXScale, _dpiYScale);
+        model.UpdatingHook = RefreshSeriesPoints;
         model.Axes.Add(_timeAxis);
         foreach (LinearAxis axis in _axes.Values)
             model.Axes.Add(axis);
@@ -315,47 +318,58 @@ public class PlotPanel : UserControl
             _dpiYScale = _dpiY / defaultDpi;
     }
 
+    public SensorStatsService StatsService { get; set; }
+
     public void SetSensors(List<ISensor> sensors, IDictionary<ISensor, Color> colors, double strokeThickness)
     {
         _model.Series.Clear();
+        _seriesSensors.Clear();
+        _now = DateTime.UtcNow;
+
+        foreach (LineAnnotation averageAnnotation in _averageAnnotations.Values)
+            _model.Annotations.Remove(averageAnnotation);
+        _averageAnnotations.Clear();
+
         var types = new HashSet<SensorType>();
-
-
-        DataPoint CreateDataPoint(SensorType type, SensorValue value)
-        {
-            float displayedValue;
-
-            if (type == SensorType.Temperature && _unitManager.TemperatureUnit == TemperatureUnit.Fahrenheit)
-            {
-                displayedValue = UnitManager.CelsiusToFahrenheit(value.Value).Value;
-            }
-            else if (type == SensorType.Data)
-            {
-                displayedValue = UnitManager.BytesToGigaBytes(value.Value).Value;
-            }
-            else
-            {
-                displayedValue = value.Value;
-            }
-
-            return new DataPoint((_now - value.Time).TotalSeconds, displayedValue);
-        }
-
 
         foreach (ISensor sensor in sensors)
         {
             var series = new LineSeries
             {
-                ItemsSource = sensor.Values.Select(value => CreateDataPoint(sensor.SensorType, value)),
                 Color = colors[sensor].ToOxyColor(),
                 StrokeThickness = strokeThickness,
                 YAxisKey = _axes[sensor.SensorType].Key,
                 Title = sensor.Hardware.Name + " " + sensor.Name
             };
 
+            PopulateSeriesPoints(series, sensor);
+
             _model.Series.Add(series);
+            _seriesSensors[sensor] = series;
 
             types.Add(sensor.SensorType);
+
+            if (StatsService != null)
+            {
+                float? average = StatsService.GetAverage(sensor.Identifier);
+                if (average.HasValue)
+                {
+                    var averageAnnotation = new LineAnnotation
+                    {
+                        Type = LineAnnotationType.Horizontal,
+                        Y = ConvertToDisplay(sensor.SensorType, average.Value),
+                        YAxisKey = _axes[sensor.SensorType].Key,
+                        Color = colors[sensor].ToOxyColor(),
+                        StrokeThickness = 1,
+                        LineStyle = LineStyle.Dash,
+                        ClipByXAxis = true,
+                        ClipByYAxis = true
+                    };
+
+                    _model.Annotations.Add(averageAnnotation);
+                    _averageAnnotations[sensor] = averageAnnotation;
+                }
+            }
         }
 
         foreach (KeyValuePair<SensorType, LinearAxis> pair in _axes.Reverse())
@@ -367,6 +381,29 @@ public class PlotPanel : UserControl
 
         UpdateAxesPosition();
         InvalidatePlot();
+    }
+
+    private void PopulateSeriesPoints(LineSeries series, ISensor sensor)
+    {
+        try
+        {
+            var fresh = new List<DataPoint>();
+            foreach (SensorValue value in sensor.Values)
+                fresh.Add(new DataPoint((_now - value.Time).TotalSeconds, ConvertToDisplay(sensor.SensorType, value.Value)));
+
+            series.Points.Clear();
+            series.Points.AddRange(fresh);
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private void RefreshSeriesPoints()
+    {
+        _now = DateTime.UtcNow;
+        foreach (KeyValuePair<ISensor, LineSeries> pair in _seriesSensors)
+            PopulateSeriesPoints(pair.Value, pair.Key);
     }
 
     public void UpdateStrokeThickness(double strokeThickness)
@@ -430,6 +467,21 @@ public class PlotPanel : UserControl
         }
     }
 
+    private float ConvertToDisplay(SensorType type, float value)
+    {
+        if (type == SensorType.Temperature && _unitManager.TemperatureUnit == TemperatureUnit.Fahrenheit)
+        {
+            return UnitManager.CelsiusToFahrenheit(value).Value;
+        }
+
+        if (type == SensorType.Data)
+        {
+            return UnitManager.BytesToGigaBytes(value).Value;
+        }
+
+        return value;
+    }
+
     public void InvalidatePlot()
     {
         _now = DateTime.UtcNow;
@@ -448,6 +500,16 @@ public class PlotPanel : UserControl
 
                 var annotation = _annotations[pair.Key];
                 annotation.Y = axis.ActualMaximum;
+            }
+        }
+
+        if (StatsService != null && _averageAnnotations.Count > 0)
+        {
+            foreach (KeyValuePair<ISensor, LineAnnotation> pair in _averageAnnotations)
+            {
+                float? average = StatsService.GetAverage(pair.Key.Identifier);
+                if (average.HasValue)
+                    pair.Value.Y = ConvertToDisplay(pair.Key.SensorType, average.Value);
             }
         }
 

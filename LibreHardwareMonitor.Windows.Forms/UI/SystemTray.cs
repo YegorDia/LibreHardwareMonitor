@@ -162,6 +162,20 @@ public class SystemTray : IDisposable
         ExitCommand?.Invoke(this, null);
     }
 
+    public void ShowAlertBalloon(string title, string text)
+    {
+        try
+        {
+            _mainIcon.BalloonTipTitle = title;
+            _mainIcon.BalloonTipText = text;
+            _mainIcon.BalloonTipIcon = ToolTipIcon.Warning;
+            _mainIcon.ShowBalloonTip(5000);
+        }
+        catch
+        {
+        }
+    }
+
     private void UpdateMainIconVisibility()
     {
         if (_mainIconEnabled)

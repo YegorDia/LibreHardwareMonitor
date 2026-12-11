@@ -59,6 +59,18 @@ public sealed partial class MainForm : Form
     private readonly UserOption _runWebServer;
     private readonly UserRadioGroup _sensorValuesTimeWindow;
     private readonly PersistentSettings _settings;
+    private readonly SensorStatsService _sensorStats;
+    private readonly SensorTrackersStore _trackerStore;
+    private readonly SensorTrackerService _trackerService;
+    private readonly SensorAlertLog _sensorAlertLog;
+    private TrackingForm _trackingForm;
+    private AlertsForm _alertsForm;
+
+    private static readonly Color AlertValueColor = Color.FromArgb(224, 62, 45);
+    private static readonly Color LearningValueColor = Color.FromArgb(150, 150, 150);
+
+    private readonly FavoritesNode _favoritesNode;
+    private readonly FavoritesController _favoritesController;
     private readonly UserOption _showGadget;
     private readonly StartupManager _startupManager = new();
     private readonly SystemTray _systemTray;
@@ -128,6 +140,7 @@ public sealed partial class MainForm : Form
         nodeTextBoxText.DrawText += NodeTextBoxText_DrawText;
         nodeTextBoxValue.DrawText += NodeTextBoxText_DrawText;
         nodeTextBoxMin.DrawText += NodeTextBoxText_DrawText;
+        nodeTextBoxAvg.DrawText += NodeTextBoxText_DrawText;
         nodeTextBoxMax.DrawText += NodeTextBoxText_DrawText;
         nodeTextBoxText.EditorShowing += NodeTextBoxText_EditorShowing;
 
@@ -140,11 +153,33 @@ public sealed partial class MainForm : Form
         TreeModel treeModel = new();
         _root = new Node(Environment.MachineName) { Image = EmbeddedResources.GetImage("computer.png") };
 
+        _favoritesNode = new FavoritesNode("Favorites") { Image = SensorNode.StarImage };
+        _root.Nodes.Add(_favoritesNode);
+
         treeModel.Nodes.Add(_root);
         treeView.Model = treeModel;
         treeModel.StructureChanged += TreeModel_StructureChanged;
 
         _computer = new Computer(_settings);
+
+        _sensorStats = new SensorStatsService(_computer);
+
+        _plotPanel.StatsService = _sensorStats;
+
+        _favoritesController = new FavoritesController(_favoritesNode, _computer, _settings, _unitManager, _sensorStats, PlotSelectionChanged);
+
+        string dataFolder = ResolveDataFolder();
+
+        _trackerStore = new SensorTrackersStore(Path.Combine(dataFolder, "SensorTrackers.dat"));
+        _trackerService = new SensorTrackerService(_computer, _trackerStore);
+        _trackerService.Load();
+
+        _sensorAlertLog = new SensorAlertLog(Path.Combine(dataFolder, "SensorAlerts.csv"));
+        _trackerService.AnomalyDetected += delegate (ISensor sensor, TrackerState state)
+        {
+            _sensorAlertLog.Log(sensor, state);
+            _uiContext.Post(_ => ShowAlertBalloon(sensor, state), null);
+        };
 
         _systemTray = new SystemTray(_computer, _settings, _unitManager);
         _systemTray.HideShowCommand += HideShowClick;
@@ -172,14 +207,27 @@ public sealed partial class MainForm : Form
         }
 
         treeView.ShowNodeToolTips = true;
-        NodeToolTipProvider tooltipProvider = new();
+        NodeToolTipProvider tooltipProvider = new(_trackerService);
         nodeTextBoxText.ToolTipProvider = tooltipProvider;
         nodeTextBoxValue.ToolTipProvider = tooltipProvider;
-        _logger = new Logger(_computer);
+
+        nodeTextBoxValue.DrawText += NodeTextBoxValue_DrawText;
+        _logger = new Logger(_computer, dataFolder);
         var saved = _settings.GetValue("logger.fileRotation", 0); // 0 = PerSession, 1 = Daily.
         _logger.FileRotationMethod = (LoggerFileRotation)Math.Max(0, Math.Min(saved, 1));
         perSessionFileRotationMenuItem.Checked = _logger.FileRotationMethod == LoggerFileRotation.PerSession;
         dailyFileRotationMenuItem.Checked = _logger.FileRotationMethod == LoggerFileRotation.Daily;
+
+        ToolStripMenuItem dataFolderMenuItem = new ToolStripMenuItem("Data folder…")
+        {
+            ToolTipText = "Choose where sensor alerts, tracker data and log files are saved."
+        };
+        dataFolderMenuItem.Click += DataFolderMenuItem_Click;
+        int dataFolderIndex = optionsMenuItem.DropDownItems.IndexOf(webMenuItemSeparator);
+        if (dataFolderIndex >= 0)
+            optionsMenuItem.DropDownItems.Insert(dataFolderIndex, dataFolderMenuItem);
+        else
+            optionsMenuItem.DropDownItems.Add(dataFolderMenuItem);
 
         _forceDriveWakeup = new UserOption("forceDriveWakeupItem", false, forceDriveWakeupItem, _settings);
         _forceDriveWakeup.Changed += delegate
@@ -218,11 +266,14 @@ public sealed partial class MainForm : Form
         UserOption showValue = new("valueMenuItem", true, valueMenuItem, _settings);
         showValue.Changed += delegate { treeView.Columns[1].IsVisible = showValue.Value; };
 
-        UserOption showMin = new("minMenuItem", false, minMenuItem, _settings);
+        UserOption showMin = new("minMenuItem", true, minMenuItem, _settings);
         showMin.Changed += delegate { treeView.Columns[2].IsVisible = showMin.Value; };
 
+        UserOption showAvg = new("avgMenuItem", true, avgMenuItem, _settings);
+        showAvg.Changed += delegate { treeView.Columns[3].IsVisible = showAvg.Value; };
+
         UserOption showMax = new("maxMenuItem", true, maxMenuItem, _settings);
-        showMax.Changed += delegate { treeView.Columns[3].IsVisible = showMax.Value; };
+        showMax.Changed += delegate { treeView.Columns[4].IsVisible = showMax.Value; };
 
         _ = new UserOption("startMinMenuItem", false, startMinMenuItem, _settings);
         _minimizeToTray = new UserOption("minTrayMenuItem", true, minTrayMenuItem, _settings);
@@ -519,6 +570,10 @@ public sealed partial class MainForm : Form
     {
         _computer.Accept(_updateVisitor);
 
+        _sensorStats.Update();
+
+        _trackerService.Update();
+
         if (_logSensors != null && _logSensors.Value && _delayCount >= 4)
             _logger.Log();
 
@@ -796,6 +851,15 @@ public sealed partial class MainForm : Form
                 _plotForm.Show();
             else
                 _plotForm.Hide();
+
+            if (Visible && _settings.GetValue("trackingWindowOpen", false))
+            {
+                EnsureTrackingForm().Show();
+
+                trackingMenuItem.Checked = true;
+            }
+            else if (_trackingForm != null && !_trackingForm.IsDisposed)
+                _trackingForm.Hide();
         };
 
         Theme.Current.Apply(_plotForm);
@@ -804,6 +868,10 @@ public sealed partial class MainForm : Form
     private void InsertSorted(IList<Node> nodes, HardwareNode node)
     {
         int i = 0;
+
+        if (i < nodes.Count && nodes[i] == _favoritesNode)
+            i = 1;
+
         while (i < nodes.Count && nodes[i] is HardwareNode && ((HardwareNode)nodes[i]).Hardware.HardwareType <= node.Hardware.HardwareType)
             i++;
 
@@ -812,7 +880,7 @@ public sealed partial class MainForm : Form
 
     private void SubHardwareAdded(IHardware hardware, Node node)
     {
-        HardwareNode hardwareNode = new(hardware, _settings, _unitManager);
+        HardwareNode hardwareNode = new(hardware, _settings, _unitManager, _sensorStats);
         hardwareNode.PlotSelectionChanged += PlotSelectionChanged;
         InsertSorted(node.Nodes, hardwareNode);
         foreach (IHardware subHardware in hardware.SubHardware)
@@ -870,13 +938,14 @@ public sealed partial class MainForm : Form
     {
         List<ISensor> selected = new();
         IDictionary<ISensor, Color> colors = new Dictionary<ISensor, Color>();
+        HashSet<ISensor> seen = new HashSet<ISensor>();
         int colorIndex = 0;
 
         foreach (TreeNodeAdv node in treeView.AllNodes)
         {
             if (node.Tag is SensorNode sensorNode)
             {
-                if (sensorNode.Plot)
+                if (sensorNode.Plot && seen.Add(sensorNode.Sensor))
                 {
                     if (!sensorNode.PenColor.HasValue)
                     {
@@ -923,7 +992,7 @@ public sealed partial class MainForm : Form
 
         foreach (TreeNodeAdv node in treeView.AllNodes)
         {
-            if (node.Tag is SensorNode sensorNode && sensorNode.Plot && sensorNode.PenColor.HasValue)
+            if (node.Tag is SensorNode sensorNode && sensorNode.Plot && sensorNode.PenColor.HasValue && !colors.ContainsKey(sensorNode.Sensor))
                 colors.Add(sensorNode.Sensor, sensorNode.PenColor.Value);
         }
 
@@ -933,12 +1002,37 @@ public sealed partial class MainForm : Form
 
     private void NodeTextBoxText_EditorShowing(object sender, CancelEventArgs e)
     {
+        if (treeView.CurrentNode?.Tag is SensorNode { IsMirror: true })
+        {
+            e.Cancel = true;
+            return;
+        }
+
         e.Cancel = !(treeView.CurrentNode != null && (treeView.CurrentNode.Tag is SensorNode || treeView.CurrentNode.Tag is HardwareNode));
     }
 
     private void NodeCheckBox_IsVisibleValueNeeded(object sender, NodeControlValueEventArgs e)
     {
         e.Value = e.Node.Tag is SensorNode && plotMenuItem.Checked;
+    }
+
+    private void NodeTextBoxValue_DrawText(object sender, DrawEventArgs e)
+    {
+        if (e.Context.DrawSelection != DrawSelectionMode.None)
+            return;
+
+        SensorNode sensorNode = e.Node.Tag as SensorNode;
+        if (sensorNode == null || _trackerService == null)
+            return;
+
+        TrackerState state = _trackerService.GetState(sensorNode.Sensor);
+        if (state == null || !state.Config.Enabled)
+            return;
+
+        if (state.InAlert)
+            e.TextColor = AlertValueColor;
+        else if (state.Phase == TrackerPhase.Learning)
+            e.TextColor = LearningValueColor;
     }
 
     private static HardwareDriverKind GetConfiguredHardwareDriver(PersistentSettings settings)
@@ -1229,6 +1323,8 @@ public sealed partial class MainForm : Form
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Error);
         }
+
+        _trackerService?.Save();
     }
 
     private void MainForm_Load(object sender, EventArgs e)
@@ -1358,6 +1454,37 @@ public sealed partial class MainForm : Form
             if (info.Node.Tag is SensorNode node && node.Sensor != null)
             {
                 treeContextMenu.Items.Clear();
+
+                {
+                    bool isFavorite = _favoritesController.IsFavorite(node.Sensor);
+                    ToolStripItem item = new ToolStripMenuItem(isFavorite ? "Unfavorite" : "Favorite");
+                    item.Click += delegate
+                    {
+                        _favoritesController.SetFavorite(node.Sensor, !isFavorite);
+
+                        foreach (TreeNodeAdv favNode in treeView.AllNodes)
+                        {
+                            if (favNode.Tag is SensorNode favSensorNode && favSensorNode.Sensor == node.Sensor)
+                                favSensorNode.RefreshFavoriteIcon();
+                        }
+
+                        treeView.Invalidate();
+                    };
+                    treeContextMenu.Items.Add(item);
+                }
+
+                {
+                    bool isTracked = _trackerService.IsTracked(node.Sensor);
+                    ToolStripItem item = new ToolStripMenuItem(isTracked ? "Stop Tracking" : "Track Sensor");
+                    item.Click += delegate
+                    {
+                        _trackerService.SetTracked(node.Sensor, !isTracked);
+                        _trackerService.Save();
+                        treeView.Invalidate();
+                    };
+                    treeContextMenu.Items.Add(item);
+                }
+
                 if (node.Sensor.Parameters.Count > 0)
                 {
                     ToolStripItem item = new ToolStripMenuItem("Parameters...");
@@ -1365,7 +1492,7 @@ public sealed partial class MainForm : Form
                     treeContextMenu.Items.Add(item);
                 }
 
-                if (nodeTextBoxText.EditEnabled)
+                if (nodeTextBoxText.EditEnabled && !node.IsMirror)
                 {
                     ToolStripItem item = new ToolStripMenuItem("Rename");
                     item.Click += delegate { nodeTextBoxText.BeginEdit(); };
@@ -1572,6 +1699,9 @@ public sealed partial class MainForm : Form
             sensorClick.ResetMin();
             sensorClick.ResetMax();
         }));
+
+        _sensorStats.ResetAll();
+        treeView.Invalidate();
     }
 
     private void ExpandAllNodes_Click(object sender, EventArgs e)
@@ -1606,6 +1736,117 @@ public sealed partial class MainForm : Form
         {
             sensorClick.ClearValues();
         }));
+    }
+
+    private string ResolveDataFolder()
+    {
+        string folder = _settings.GetValue("dataFolder", string.Empty);
+        if (string.IsNullOrEmpty(folder))
+            return AppDomain.CurrentDomain.BaseDirectory;
+
+        try
+        {
+            Directory.CreateDirectory(folder);
+        }
+        catch
+        {
+            return AppDomain.CurrentDomain.BaseDirectory;
+        }
+
+        return folder;
+    }
+
+    private void DataFolderMenuItem_Click(object sender, EventArgs e)
+    {
+        using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+        {
+            dialog.Description = "Choose the folder for sensor alerts, tracker data and log files.";
+            string current = _settings.GetValue("dataFolder", string.Empty);
+            if (!string.IsNullOrEmpty(current) && Directory.Exists(current))
+                dialog.SelectedPath = current;
+
+            if (dialog.ShowDialog() == DialogResult.OK && !string.IsNullOrEmpty(dialog.SelectedPath))
+            {
+                _settings.SetValue("dataFolder", dialog.SelectedPath);
+                MessageBox.Show(this,
+                    "Data folder saved:\n" + dialog.SelectedPath + "\n\nRestart the application to start using it.",
+                    "Data Folder", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+    }
+
+    private void TrackingMenuItem_Click(object sender, EventArgs e)
+    {
+        TrackingForm form = EnsureTrackingForm();
+
+        if (form.Visible)
+        {
+            form.Hide();
+            trackingMenuItem.Checked = false;
+            _settings.SetValue("trackingWindowOpen", false);
+        }
+        else
+        {
+            form.Show();
+            form.Activate();
+            trackingMenuItem.Checked = true;
+            _settings.SetValue("trackingWindowOpen", true);
+        }
+    }
+
+    private TrackingForm EnsureTrackingForm()
+    {
+        if (_trackingForm == null || _trackingForm.IsDisposed)
+        {
+            _trackingForm = new TrackingForm(_trackerService, _computer, _unitManager);
+            _trackingForm.FormClosed += delegate
+            {
+                _trackingForm = null;
+                trackingMenuItem.Checked = false;
+                if (!_closing)
+                    _settings.SetValue("trackingWindowOpen", false);
+            };
+        }
+
+        return _trackingForm;
+    }
+
+    private void AlertsMenuItem_Click(object sender, EventArgs e)
+    {
+        if (_alertsForm == null || _alertsForm.IsDisposed)
+        {
+            _alertsForm = new AlertsForm(_sensorAlertLog);
+            _alertsForm.FormClosed += delegate
+            {
+                _alertsForm = null;
+                alertsMenuItem.Checked = false;
+            };
+        }
+
+        if (_alertsForm.Visible)
+        {
+            _alertsForm.Hide();
+            alertsMenuItem.Checked = false;
+        }
+        else
+        {
+            _alertsForm.Show();
+            _alertsForm.Activate();
+            alertsMenuItem.Checked = true;
+        }
+    }
+
+    private void ShowAlertBalloon(ISensor sensor, TrackerState state)
+    {
+        if (sensor == null)
+            return;
+
+        double mean = state != null && state.Frozen != null ? state.Frozen.Mean : double.NaN;
+        string valueText = sensor.Value.HasValue ? sensor.Value.Value.ToString("F1") : "?";
+        string meanText = !double.IsNaN(mean) ? mean.ToString("F1") : "?";
+        string hardware = sensor.Hardware != null ? sensor.Hardware.Name : sensor.Name;
+
+        _systemTray.ShowAlertBalloon($"Sensor Alert: {sensor.Name}", $"{hardware}: {valueText} (baseline {meanText}).");
     }
 
     private void MainForm_MoveOrResize(object sender, EventArgs e)

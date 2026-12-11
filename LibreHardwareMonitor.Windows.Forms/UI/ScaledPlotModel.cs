@@ -1,10 +1,18 @@
-﻿using OxyPlot;
+using System;
+using OxyPlot;
 using OxyPlot.Legends;
 
 namespace LibreHardwareMonitor.Windows.Forms.UI;
 
 class ScaledPlotModel : PlotModel
 {
+    public Action UpdatingHook { get; set; }
+
+    protected override void OnUpdating()
+    {
+        base.OnUpdating();
+        UpdatingHook?.Invoke();
+    }
     public ScaledPlotModel(double dpiXscale, double dpiYscale)
     {
         PlotMargins = new OxyThickness(PlotMargins.Left * dpiXscale,

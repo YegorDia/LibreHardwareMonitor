@@ -39,12 +39,14 @@ namespace LibreHardwareMonitor.Windows.Forms.UI
             this.sensor = new Aga.Controls.Tree.TreeColumn();
             this.value = new Aga.Controls.Tree.TreeColumn();
             this.min = new Aga.Controls.Tree.TreeColumn();
+            this.avg = new Aga.Controls.Tree.TreeColumn();
             this.max = new Aga.Controls.Tree.TreeColumn();
             this.nodeImage = new Aga.Controls.Tree.NodeControls.NodeIcon();
             this.nodeCheckBox = new Aga.Controls.Tree.NodeControls.NodeCheckBox();
             this.nodeTextBoxText = new Aga.Controls.Tree.NodeControls.NodeTextBox();
             this.nodeTextBoxValue = new Aga.Controls.Tree.NodeControls.NodeTextBox();
             this.nodeTextBoxMin = new Aga.Controls.Tree.NodeControls.NodeTextBox();
+            this.nodeTextBoxAvg = new Aga.Controls.Tree.NodeControls.NodeTextBox();
             this.nodeTextBoxMax = new Aga.Controls.Tree.NodeControls.NodeTextBox();
             this.mainMenu = new System.Windows.Forms.MenuStrip();
             this.fileMenuItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -72,10 +74,13 @@ namespace LibreHardwareMonitor.Windows.Forms.UI
             this.hiddenMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.plotMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.gadgetMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.trackingMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.alertsMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.MenuItem1 = new System.Windows.Forms.ToolStripSeparator();
             this.columnsMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.valueMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.minMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.avgMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.maxMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.optionsMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.startMinMenuItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -191,6 +196,13 @@ namespace LibreHardwareMonitor.Windows.Forms.UI
             this.min.Width = 100;
             this.min.WidthChanged += delegate { TreeView_ColumnWidthChanged(this.min); };
             //
+            //
+            this.avg.Header = "Avg";
+            this.avg.SortOrder = System.Windows.Forms.SortOrder.None;
+            this.avg.TooltipText = null;
+            this.avg.Width = 100;
+            this.avg.WidthChanged += delegate { TreeView_ColumnWidthChanged(this.avg); };
+            //
             // max
             //
             this.max.Header = "Max";
@@ -240,6 +252,14 @@ namespace LibreHardwareMonitor.Windows.Forms.UI
             this.nodeTextBoxMin.ParentColumn = this.min;
             this.nodeTextBoxMin.Trimming = System.Drawing.StringTrimming.EllipsisCharacter;
             this.nodeTextBoxMin.UseCompatibleTextRendering = true;
+            //
+            //
+            this.nodeTextBoxAvg.DataPropertyName = "Avg";
+            this.nodeTextBoxAvg.IncrementalSearchEnabled = true;
+            this.nodeTextBoxAvg.LeftMargin = 3;
+            this.nodeTextBoxAvg.ParentColumn = this.avg;
+            this.nodeTextBoxAvg.Trimming = System.Drawing.StringTrimming.EllipsisCharacter;
+            this.nodeTextBoxAvg.UseCompatibleTextRendering = true;
             //
             // nodeTextBoxMax
             //
@@ -388,6 +408,8 @@ namespace LibreHardwareMonitor.Windows.Forms.UI
             this.hiddenMenuItem,
             this.plotMenuItem,
             this.gadgetMenuItem,
+            this.trackingMenuItem,
+            this.alertsMenuItem,
             this.MenuItem1,
             this.columnsMenuItem});
             this.viewMenuItem.Name = "viewMenuItem";
@@ -398,7 +420,7 @@ namespace LibreHardwareMonitor.Windows.Forms.UI
             //
             this.resetMinMaxMenuItem.Name = "resetMinMaxMenuItem";
             this.resetMinMaxMenuItem.Size = new System.Drawing.Size(188, 22);
-            this.resetMinMaxMenuItem.Text = "Reset Min/Max";
+            this.resetMinMaxMenuItem.Text = "Reset Min/Max/Avg";
             this.resetMinMaxMenuItem.Click += new System.EventHandler(this.ResetMinMaxMenuItem_Click);
             //
             // expandAllNodesMenuItem
@@ -445,6 +467,18 @@ namespace LibreHardwareMonitor.Windows.Forms.UI
             this.gadgetMenuItem.Size = new System.Drawing.Size(188, 22);
             this.gadgetMenuItem.Text = "Show Gadget";
             //
+            //
+            this.trackingMenuItem.Name = "trackingMenuItem";
+            this.trackingMenuItem.Size = new System.Drawing.Size(188, 22);
+            this.trackingMenuItem.Text = "Tracking";
+            this.trackingMenuItem.Click += new System.EventHandler(this.TrackingMenuItem_Click);
+            //
+            //
+            this.alertsMenuItem.Name = "alertsMenuItem";
+            this.alertsMenuItem.Size = new System.Drawing.Size(188, 22);
+            this.alertsMenuItem.Text = "Alerts";
+            this.alertsMenuItem.Click += new System.EventHandler(this.AlertsMenuItem_Click);
+            //
             // MenuItem1
             //
             this.MenuItem1.Name = "MenuItem1";
@@ -455,6 +489,7 @@ namespace LibreHardwareMonitor.Windows.Forms.UI
             this.columnsMenuItem.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.valueMenuItem,
             this.minMenuItem,
+            this.avgMenuItem,
             this.maxMenuItem});
             this.columnsMenuItem.Name = "columnsMenuItem";
             this.columnsMenuItem.Size = new System.Drawing.Size(188, 22);
@@ -471,6 +506,11 @@ namespace LibreHardwareMonitor.Windows.Forms.UI
             this.minMenuItem.Name = "minMenuItem";
             this.minMenuItem.Size = new System.Drawing.Size(180, 22);
             this.minMenuItem.Text = "Min";
+            //
+            //
+            this.avgMenuItem.Name = "avgMenuItem";
+            this.avgMenuItem.Size = new System.Drawing.Size(180, 22);
+            this.avgMenuItem.Text = "Avg";
             //
             // maxMenuItem
             //
@@ -1128,6 +1168,7 @@ namespace LibreHardwareMonitor.Windows.Forms.UI
             this.treeView.Columns.Add(this.sensor);
             this.treeView.Columns.Add(this.value);
             this.treeView.Columns.Add(this.min);
+            this.treeView.Columns.Add(this.avg);
             this.treeView.Columns.Add(this.max);
             this.treeView.DefaultToolTipProvider = null;
             this.treeView.Dock = System.Windows.Forms.DockStyle.Fill;
@@ -1143,6 +1184,7 @@ namespace LibreHardwareMonitor.Windows.Forms.UI
             this.treeView.NodeControls.Add(this.nodeTextBoxText);
             this.treeView.NodeControls.Add(this.nodeTextBoxValue);
             this.treeView.NodeControls.Add(this.nodeTextBoxMin);
+            this.treeView.NodeControls.Add(this.nodeTextBoxAvg);
             this.treeView.NodeControls.Add(this.nodeTextBoxMax);
             this.treeView.SelectedNode = null;
             this.treeView.Size = new System.Drawing.Size(386, 354);
@@ -1197,11 +1239,13 @@ namespace LibreHardwareMonitor.Windows.Forms.UI
         private Aga.Controls.Tree.TreeColumn sensor;
         private Aga.Controls.Tree.TreeColumn value;
         private Aga.Controls.Tree.TreeColumn min;
+        private Aga.Controls.Tree.TreeColumn avg;
         private Aga.Controls.Tree.TreeColumn max;
         private Aga.Controls.Tree.NodeControls.NodeIcon nodeImage;
         private Aga.Controls.Tree.NodeControls.NodeTextBox nodeTextBoxText;
         private Aga.Controls.Tree.NodeControls.NodeTextBox nodeTextBoxValue;
         private Aga.Controls.Tree.NodeControls.NodeTextBox nodeTextBoxMin;
+        private Aga.Controls.Tree.NodeControls.NodeTextBox nodeTextBoxAvg;
         private Aga.Controls.Tree.NodeControls.NodeTextBox nodeTextBoxMax;
         private SplitContainerAdv splitContainer;
         private System.Windows.Forms.ToolStripMenuItem viewMenuItem;
@@ -1224,6 +1268,7 @@ namespace LibreHardwareMonitor.Windows.Forms.UI
         private System.Windows.Forms.ToolStripMenuItem columnsMenuItem;
         private System.Windows.Forms.ToolStripMenuItem valueMenuItem;
         private System.Windows.Forms.ToolStripMenuItem minMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem avgMenuItem;
         private System.Windows.Forms.ToolStripMenuItem maxMenuItem;
         private System.Windows.Forms.ToolStripMenuItem temperatureUnitsMenuItem;
         private System.Windows.Forms.ToolStripSeparator webMenuItemSeparator;
@@ -1236,6 +1281,8 @@ namespace LibreHardwareMonitor.Windows.Forms.UI
         private System.Windows.Forms.ToolStripMenuItem resetPlotMenuItem;
         private System.Windows.Forms.ToolStripSeparator MenuItem3;
         private System.Windows.Forms.ToolStripMenuItem gadgetMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem trackingMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem alertsMenuItem;
         private System.Windows.Forms.ToolStripMenuItem minCloseMenuItem;
         private System.Windows.Forms.ToolStripMenuItem resetMenuItem;
         private System.Windows.Forms.ToolStripSeparator menuItem6;

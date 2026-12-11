@@ -32,6 +32,17 @@ Otherwise, you can download the *latest* nightly build
 [here (Windows.Forms)](https://nightly.link/LibreHardwareMonitor/LibreHardwareMonitor/workflows/master/master/LibreHardwareMonitor.Windows.Forms.zip)
 or [here (Avalonia)](https://nightly.link/LibreHardwareMonitor/LibreHardwareMonitor/workflows/master/master/LibreHardwareMonitor.Avalonia%20%28win-x64%29.zip).
 
+## Additional Features in This Fork
+
+This fork adds sensor tracking and anomaly detection:
+
+- **Per-sensor tracking**: Right-click any sensor to enable tracking with automatic baseline learning (7 days/sessions)
+- **Anomaly alerts**: Detects deviations from learned baseline with configurable margins; shows Windows notifications and logs to CSV
+- **Trend visualization**: On-demand plots showing daily min/max/average with baseline and threshold lines
+- **Tracking management**: Dedicated window to monitor all tracked sensors, with favorites system and minimize-to-tray support
+- **Configurable data folder**: Choose where tracker data, alerts, and logs are stored (Options → Data folder)
+- **Persistent tracking**: Configurations saved automatically across sessions
+
 ## How can I help improve it?
 The LibreHardwareMonitor team welcomes feedback and contributions!<br/>
 You can check if it works properly on your motherboard. For many manufacturers, the way of reading data differs a bit, so if you notice any inaccuracies, please send us a pull request. If you have any suggestions or improvements, don't hesitate to create an issue.

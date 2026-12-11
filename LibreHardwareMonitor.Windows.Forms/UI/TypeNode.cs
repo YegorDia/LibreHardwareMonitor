@@ -110,6 +110,34 @@ public sealed class TypeNode : Node, IExpandPersistNode
         _expanded = settings.GetValue(_expandedIdentifier, true);
     }
 
+    public static string GetDisplayName(SensorType sensorType)
+    {
+        switch (sensorType)
+        {
+            case SensorType.Voltage: return "Voltages";
+            case SensorType.Current: return "Currents";
+            case SensorType.Energy: return "Capacities";
+            case SensorType.Clock: return "Clocks";
+            case SensorType.Load: return "Load";
+            case SensorType.Temperature: return "Temperatures";
+            case SensorType.Fan: return "Fans";
+            case SensorType.Flow: return "Flows";
+            case SensorType.Control: return "Controls";
+            case SensorType.Level: return "Levels";
+            case SensorType.Power: return "Powers";
+            case SensorType.Data: return "Data";
+            case SensorType.Factor: return "Factors";
+            case SensorType.Frequency: return "Frequencies";
+            case SensorType.Throughput: return "Throughput";
+            case SensorType.TimeSpan: return "Times";
+            case SensorType.Timing: return "Timings";
+            case SensorType.Noise: return "Noise Levels";
+            case SensorType.Conductivity: return "Conductivities";
+            case SensorType.Humidity: return "Humidity Levels";
+            default: return sensorType.ToString();
+        }
+    }
+
     private void TypeNode_NodeRemoved(Node node)
     {
         node.IsVisibleChanged -= Node_IsVisibleChanged;
