@@ -1657,7 +1657,15 @@ public sealed partial class MainForm : Form
         }
         else
         {
-            base.WndProc(ref m);
+			//GDI+ can fail briefly when the app autostarts at logon before the desktop is ready
+			//Just ignore it - the splitter repaints itself on the next update anyway
+            try
+            {
+                base.WndProc(ref m);
+            }
+            catch (ExternalException)
+            {
+            }
         }
     }
 
