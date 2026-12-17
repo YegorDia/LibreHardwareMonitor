@@ -23,6 +23,15 @@ public enum AnomalyDirection
     Both
 }
 
+public enum TrackerMode
+{
+    Baseline,
+    RangeTop,
+    RangeBottom,
+    P1,
+    P99
+}
+
 public class TrackerConfig
 {
     public bool Enabled = true;
@@ -40,6 +49,8 @@ public class TrackerConfig
     public float? DeltaAbsolute;
 
     public AnomalyDirection Direction = AnomalyDirection.Both;
+
+    public TrackerMode Mode = TrackerMode.Baseline;
 
     public int DebounceSamples = 3;
 
@@ -212,6 +223,12 @@ public class TrackerState
     public bool InAlert;
     public int ConsecutiveDeviant;
     public int ConsecutiveNormal;
+    public float PendingHigh = float.NaN;
+    public int PendingHighCount;
+    public float PendingLow = float.NaN;
+    public int PendingLowCount;
+    public float EpisodeHigh = float.NaN;
+    public float EpisodeLow = float.NaN;
     public DateTime LastAlertUtc = DateTime.MinValue;
     public long AlertCount;
     public long InvalidSampleCount;
@@ -234,5 +251,50 @@ public class TrackerState
                 return TrackerPhase.Active;
             return TrackerPhase.Learning;
         }
+    }
+
+    public double GetReferenceValue()
+    {
+        switch (Config.Mode)
+        {
+            case TrackerMode.RangeTop:
+                return Max;
+            case TrackerMode.RangeBottom:
+                return Min;
+            case TrackerMode.P1:
+                return Histogram.Percentile(1);
+            case TrackerMode.P99:
+                return Histogram.Percentile(99);
+            default:
+                return Frozen != null ? Frozen.Mean : double.NaN;
+        }
+    }
+
+    public float GetTolerance(float reference)
+    {
+        float tolerance = (float)(reference * Config.MarginPercent / 100.0);
+        if (Config.DeltaAbsolute.HasValue)
+            tolerance = Math.Max(tolerance, Config.DeltaAbsolute.Value);
+
+        return tolerance;
+    }
+
+    public bool TryGetThresholdBounds(out float lower, out float upper)
+    {
+        lower = float.NaN;
+        upper = float.NaN;
+
+        double reference = GetReferenceValue();
+        if (double.IsNaN(reference))
+            return false;
+
+        float tolerance = GetTolerance((float)reference);
+
+        if (Config.Direction == AnomalyDirection.High || Config.Direction == AnomalyDirection.Both)
+            upper = (float)reference + tolerance;
+        if (Config.Direction == AnomalyDirection.Low || Config.Direction == AnomalyDirection.Both)
+            lower = (float)reference - tolerance;
+
+        return true;
     }
 }

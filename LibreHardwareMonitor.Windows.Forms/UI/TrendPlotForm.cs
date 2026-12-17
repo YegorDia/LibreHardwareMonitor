@@ -106,19 +106,20 @@ public class TrendPlotForm : Form
 
         if (state.Frozen != null)
         {
-            double mean = state.Frozen.Mean;
-            double threshold = mean * state.Config.MarginPercent / 100.0;
-            if (state.Config.DeltaAbsolute.HasValue)
-                threshold = Math.Max(threshold, state.Config.DeltaAbsolute.Value);
+            double reference = state.GetReferenceValue();
+            if (!double.IsNaN(reference))
+            {
+                float tolerance = state.GetTolerance((float)reference);
 
-            model.Annotations.Add(NewHorizontalLine(mean, OxyColors.Gray, LineStyle.Dash, 1.5, "Baseline"));
+                model.Annotations.Add(NewHorizontalLine(reference, OxyColors.Gray, LineStyle.Dash, 1.5, "Baseline"));
 
-            bool watchHigh = state.Config.Direction == AnomalyDirection.High || state.Config.Direction == AnomalyDirection.Both;
-            bool watchLow = state.Config.Direction == AnomalyDirection.Low || state.Config.Direction == AnomalyDirection.Both;
-            if (watchHigh)
-                model.Annotations.Add(NewHorizontalLine(mean + threshold, OxyColors.OrangeRed, LineStyle.Dot, 1, "Threshold"));
-            if (watchLow)
-                model.Annotations.Add(NewHorizontalLine(mean - threshold, OxyColors.OrangeRed, LineStyle.Dot, 1, "Threshold"));
+                bool watchHigh = state.Config.Direction == AnomalyDirection.High || state.Config.Direction == AnomalyDirection.Both;
+                bool watchLow = state.Config.Direction == AnomalyDirection.Low || state.Config.Direction == AnomalyDirection.Both;
+                if (watchHigh)
+                    model.Annotations.Add(NewHorizontalLine(reference + tolerance, OxyColors.OrangeRed, LineStyle.Dot, 1, "Threshold"));
+                if (watchLow)
+                    model.Annotations.Add(NewHorizontalLine(reference - tolerance, OxyColors.OrangeRed, LineStyle.Dot, 1, "Threshold"));
+            }
         }
 
         Controls.Add(new PlotView { Dock = DockStyle.Fill, Model = model });

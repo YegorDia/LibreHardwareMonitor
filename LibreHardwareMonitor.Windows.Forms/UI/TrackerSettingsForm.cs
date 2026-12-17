@@ -18,6 +18,7 @@ public class TrackerSettingsForm : Form
     private NumericUpDown _minSamples;
     private NumericUpDown _sampleInterval;
     private NumericUpDown _marginPercent;
+    private ComboBox _mode;
     private ComboBox _direction;
     private CheckBox _useDeltaCheck;
     private NumericUpDown _delta;
@@ -40,7 +41,7 @@ public class TrackerSettingsForm : Form
         MinimizeBox = false;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(480, 500);
+        ClientSize = new Size(480, 530);
 
         TrackerConfig config = _state != null ? _state.Config : new TrackerConfig();
         BuildUi(config);
@@ -108,6 +109,7 @@ public class TrackerSettingsForm : Form
         AddRow("Minimum samples:", _minSamples = MakeNumeric(1, 1000000, 0, config.MinSamples));
         AddRow("Sample interval (sec):", _sampleInterval = MakeNumeric(1, 3600, 0, config.SampleIntervalSeconds));
         AddRow("Margin (%):", _marginPercent = MakeNumeric(0, 1000, 1, config.MarginPercent));
+        AddRow("Mode:", _mode = MakeMode(config.Mode));
         AddRow("Direction:", _direction = MakeDirection(config.Direction));
 
         _useDeltaCheck = new CheckBox
@@ -162,6 +164,18 @@ public class TrackerSettingsForm : Form
             Value = clamped,
             Width = 90
         };
+    }
+
+    private ComboBox MakeMode(TrackerMode mode)
+    {
+        ComboBox combo = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 120
+        };
+        combo.Items.AddRange(new object[] { "Baseline", "Range Top", "Range Bottom", "p1", "p99" });
+        combo.SelectedIndex = (int)mode;
+        return combo;
     }
 
     private ComboBox MakeDirection(AnomalyDirection direction)
@@ -233,6 +247,7 @@ public class TrackerSettingsForm : Form
             MarginPercent = (float)_marginPercent.Value,
             DeltaAbsolute = _useDeltaCheck.Checked ? (float)_delta.Value : (float?)null,
             Direction = (AnomalyDirection)_direction.SelectedIndex,
+            Mode = (TrackerMode)_mode.SelectedIndex,
             DebounceSamples = (int)_debounce.Value,
             CooldownMinutes = (int)_cooldown.Value,
             RecoverSamples = (int)_recover.Value

@@ -182,6 +182,12 @@ public sealed class SensorTrackerService
             state.InAlert = false;
             state.ConsecutiveDeviant = 0;
             state.ConsecutiveNormal = 0;
+            state.PendingHigh = float.NaN;
+            state.PendingHighCount = 0;
+            state.PendingLow = float.NaN;
+            state.PendingLowCount = 0;
+            state.EpisodeHigh = float.NaN;
+            state.EpisodeLow = float.NaN;
 
             _dirty = true;
         }
@@ -220,8 +226,21 @@ public sealed class SensorTrackerService
         lock (_lock)
         {
             state.DaysWithData.Add(day);
-            UpdateStatistics(state, sample);
-            UpdateDaily(state, day, sample);
+
+            if (IsDeviant(state, sample))
+            {
+                state.PendingHigh = float.NaN;
+                state.PendingHighCount = 0;
+                state.PendingLow = float.NaN;
+                state.PendingLowCount = 0;
+            }
+            else
+            {
+                UpdateStatistics(state, sample);
+                UpdateDaily(state, day, sample);
+                UpdateRange(state, sample);
+            }
+
             CheckLearningCompletion(state);
             CheckAnomaly(state, sensor, sample);
         }
@@ -234,13 +253,59 @@ public sealed class SensorTrackerService
         state.Mean += delta / state.N;
         state.M2 += delta * (value - state.Mean);
 
-        if (float.IsNaN(state.Min) || value < state.Min)
-            state.Min = value;
-        if (float.IsNaN(state.Max) || value > state.Max)
-            state.Max = value;
-
         state.Histogram.Add(value);
         state.SampleCount++;
+    }
+
+    private static void UpdateRange(TrackerState state, float value)
+    {
+        int widenAfter = state.Config.DebounceSamples + 1;
+
+        if (float.IsNaN(state.Max))
+        {
+            state.Max = value;
+        }
+        else if (value > state.Max)
+        {
+            state.PendingHighCount++;
+            if (float.IsNaN(state.PendingHigh) || value > state.PendingHigh)
+                state.PendingHigh = value;
+
+            if (state.PendingHighCount >= widenAfter)
+            {
+                state.Max = state.PendingHigh;
+                state.PendingHigh = float.NaN;
+                state.PendingHighCount = 0;
+            }
+        }
+        else
+        {
+            state.PendingHighCount = 0;
+            state.PendingHigh = float.NaN;
+        }
+
+        if (float.IsNaN(state.Min))
+        {
+            state.Min = value;
+        }
+        else if (value < state.Min)
+        {
+            state.PendingLowCount++;
+            if (float.IsNaN(state.PendingLow) || value < state.PendingLow)
+                state.PendingLow = value;
+
+            if (state.PendingLowCount >= widenAfter)
+            {
+                state.Min = state.PendingLow;
+                state.PendingLow = float.NaN;
+                state.PendingLowCount = 0;
+            }
+        }
+        else
+        {
+            state.PendingLowCount = 0;
+            state.PendingLow = float.NaN;
+        }
     }
 
     private static void UpdateDaily(TrackerState state, string day, float value)
@@ -287,28 +352,40 @@ public sealed class SensorTrackerService
         }
     }
 
+    private static bool IsDeviant(TrackerState state, float value)
+    {
+        if (!state.Config.AnomalyCheckingEnabled || state.Frozen == null)
+            return false;
+
+        if (!state.TryGetThresholdBounds(out float lower, out float upper))
+            return false;
+
+        return (!float.IsNaN(upper) && value > upper) || (!float.IsNaN(lower) && value < lower);
+    }
+
     private void CheckAnomaly(TrackerState state, ISensor sensor, float value)
     {
         if (!state.Config.AnomalyCheckingEnabled || state.Frozen == null)
             return;
 
-        double mean = state.Frozen.Mean;
-
-        float threshold = (float)(mean * state.Config.MarginPercent / 100.0);
-        if (state.Config.DeltaAbsolute.HasValue)
-            threshold = Math.Max(threshold, state.Config.DeltaAbsolute.Value);
-
-        bool deviant = false;
-        float highDeviation = value - (float)mean;
-        float lowDeviation = (float)mean - value;
-
-        if ((state.Config.Direction == AnomalyDirection.High || state.Config.Direction == AnomalyDirection.Both) && highDeviation > threshold)
-            deviant = true;
-        if ((state.Config.Direction == AnomalyDirection.Low || state.Config.Direction == AnomalyDirection.Both) && lowDeviation > threshold)
-            deviant = true;
+        bool deviant = IsDeviant(state, value);
 
         if (deviant)
         {
+            if (state.TryGetThresholdBounds(out float episodeLower, out float episodeUpper))
+            {
+                if (!float.IsNaN(episodeUpper) && value > episodeUpper)
+                {
+                    if (float.IsNaN(state.EpisodeHigh) || value > state.EpisodeHigh)
+                        state.EpisodeHigh = value;
+                }
+                if (!float.IsNaN(episodeLower) && value < episodeLower)
+                {
+                    if (float.IsNaN(state.EpisodeLow) || value < state.EpisodeLow)
+                        state.EpisodeLow = value;
+                }
+            }
+
             state.ConsecutiveDeviant++;
             state.ConsecutiveNormal = 0;
 
@@ -333,6 +410,15 @@ public sealed class SensorTrackerService
             if (state.InAlert && state.ConsecutiveNormal >= state.Config.RecoverSamples)
             {
                 state.InAlert = false;
+
+                if (!float.IsNaN(state.EpisodeHigh) && (float.IsNaN(state.Max) || state.EpisodeHigh > state.Max))
+                    state.Max = state.EpisodeHigh;
+                if (!float.IsNaN(state.EpisodeLow) && (float.IsNaN(state.Min) || state.EpisodeLow < state.Min))
+                    state.Min = state.EpisodeLow;
+
+                state.EpisodeHigh = float.NaN;
+                state.EpisodeLow = float.NaN;
+
                 _dirty = true;
             }
         }

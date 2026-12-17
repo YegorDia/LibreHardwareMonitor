@@ -58,7 +58,7 @@ public class SensorAlertLog
             SensorType = sensor.SensorType.ToString(),
             Value = sensor.Value.GetValueOrDefault(),
             BaselineMean = mean,
-            Threshold = ComputeThreshold(state, mean),
+            Threshold = ComputeThreshold(state),
             Direction = state.Config.Direction
         };
 
@@ -72,13 +72,13 @@ public class SensorAlertLog
         }
     }
 
-    private static float ComputeThreshold(TrackerState state, double mean)
+    private static float ComputeThreshold(TrackerState state)
     {
-        float threshold = (float)(mean * state.Config.MarginPercent / 100.0);
-        if (state.Config.DeltaAbsolute.HasValue)
-            threshold = Math.Max(threshold, state.Config.DeltaAbsolute.Value);
+        double reference = state.GetReferenceValue();
+        if (double.IsNaN(reference))
+            return 0f;
 
-        return threshold;
+        return state.GetTolerance((float)reference);
     }
 
     private void AppendToCsv(AlertRecord record)

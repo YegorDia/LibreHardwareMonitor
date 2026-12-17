@@ -47,6 +47,7 @@ public class TrackingForm : Form
         AddColumn("Samples", 70);
         AddColumn("Current", 90);
         AddColumn("Baseline", 120);
+        AddColumn("Threshold", 170);
         AddColumn("Range", 120);
         AddColumn("Alerts", 60);
 
@@ -287,6 +288,22 @@ public class TrackingForm : Form
             }
 
             item.SubItems.Add(baseline);
+
+            string threshold = "—";
+            if (state.Config.AnomalyCheckingEnabled && state.TryGetThresholdBounds(out float lowBound, out float highBound))
+            {
+                string lowText = !float.IsNaN(lowBound) ? FormatValue(sensor, lowBound) : null;
+                string highText = !float.IsNaN(highBound) ? FormatValue(sensor, highBound) : null;
+
+                if (lowText != null && highText != null)
+                    threshold = $"↓ {lowText} / ↑ {highText}";
+                else if (highText != null)
+                    threshold = $"↑ {highText}";
+                else
+                    threshold = $"↓ {lowText}";
+            }
+
+            item.SubItems.Add(threshold);
 
             string range = (float.IsNaN(state.Min) || float.IsNaN(state.Max))
                 ? "—"
